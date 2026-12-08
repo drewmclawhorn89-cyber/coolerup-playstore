@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "StoreApp": {
+      "title": "StoreApp",
+      "description": "An app or website saved in a user's personal My Play Store library.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this app entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the app or website.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "description": "Whether the entry is an App or a Website.",
+          "enum": ["App", "Website"]
+        },
+        "url": {
+          "type": "string",
+          "description": "Valid http or https destination URL.",
+          "minLength": 8,
+          "maxLength": 500,
+          "pattern": "^https?://.+"
+        },
+        "category": {
+          "type": "string",
+          "description": "Store category for the item.",
+          "enum": ["Games", "Social", "School", "Tools", "Entertainment", "Music"]
+        },
+        "description": {
+          "type": "string",
+          "description": "User description of what the app or website does.",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "rating": {
+          "type": "number",
+          "description": "Star rating from 1 to 5."
+        },
+        "iconMode": {
+          "type": "string",
+          "description": "Icon customization mode.",
+          "enum": ["emoji", "color", "image"]
+        },
+        "iconEmoji": {
+          "type": "string",
+          "description": "Emoji displayed on the app icon tile.",
+          "minLength": 0,
+          "maxLength": 16
+        },
+        "iconColor": {
+          "type": "string",
+          "description": "Hex background color for the app icon tile.",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^#[0-9a-fA-F]{3,8}$"
+        },
+        "iconImage": {
+          "type": "string",
+          "description": "Resized image data URL or empty string when using emoji/color mode.",
+          "minLength": 0,
+          "maxLength": 60000
+        },
+        "isFavorite": {
+          "type": "boolean",
+          "description": "Whether the item is pinned to My Favorites."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the entry was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "type",
+        "url",
+        "category",
+        "description",
+        "rating",
+        "iconMode",
+        "iconEmoji",
+        "iconColor",
+        "iconImage",
+        "isFavorite",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/apps/{appId}": {
+      "schema": {
+        "$ref": "#/entities/StoreApp"
+      },
+      "description": "Personal collection of saved apps and websites owned by userId."
+    }
+  }
+}

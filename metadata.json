@@ -1,0 +1,6 @@
+{
+  "name": "My Play Store",
+  "description": "Your personal Google Play-inspired storefront for saving, organizing, and launching your favorite apps and websites.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

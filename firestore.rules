@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidStoreApp(data, userId) {
+      return data is map
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.type in ['App', 'Website']
+        && data.url is string
+        && data.url.size() >= 8
+        && data.url.size() <= 500
+        && data.url.matches('^https?://.+')
+        && data.category in ['Games', 'Social', 'School', 'Tools', 'Entertainment', 'Music']
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.rating is number
+        && data.rating >= 1
+        && data.rating <= 5
+        && data.iconMode in ['emoji', 'color', 'image']
+        && data.iconEmoji is string
+        && data.iconEmoji.size() <= 16
+        && data.iconColor is string
+        && data.iconColor.size() >= 4
+        && data.iconColor.size() <= 20
+        && data.iconColor.matches('^#[0-9a-fA-F]{3,8}$')
+        && data.iconImage is string
+        && data.iconImage.size() <= 60000
+        && data.isFavorite is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/apps/{appId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(appId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(appId)
+        && isOwner(userId)
+        && incoming().keys().hasAll([
+          'ownerId', 'name', 'type', 'url', 'category', 'description',
+          'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
+          'isFavorite', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'name', 'type', 'url', 'category', 'description',
+          'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
+          'isFavorite', 'createdAt', 'updatedAt'
+        ])
+        && isValidStoreApp(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(appId)
+        && isOwner(userId)
+        && isValidStoreApp(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Toggle Favorite
+          (incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']))
+          ||
+          // Action: Edit App Details
+          (incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'url', 'category', 'description',
+            'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
+            'isFavorite', 'updatedAt'
+          ]))
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(appId)
+        && isOwner(userId);
+    }
+  }
+}
