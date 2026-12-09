@@ -16,6 +16,9 @@ import { HorizontalShelf } from './HorizontalShelf';
 interface AppDetailViewProps {
   app: StoreApp;
   allApps: StoreApp[];
+  canManage: boolean;
+  isSignedIn: boolean;
+  onRequestSignIn: () => void;
   onBack: () => void;
   onSelectApp: (app: StoreApp) => void;
   onEdit: (app: StoreApp) => void;
@@ -26,6 +29,9 @@ interface AppDetailViewProps {
 export const AppDetailView: React.FC<AppDetailViewProps> = ({
   app,
   allApps,
+  canManage,
+  isSignedIn,
+  onRequestSignIn,
   onBack,
   onSelectApp,
   onEdit,
@@ -93,6 +99,16 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
                 )}
                 {app.type}
               </span>
+              {app.ownerName && (
+                <>
+                  <span aria-hidden="true" className="text-slate-400">
+                    ·
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400 font-normal">
+                    Added by {app.ownerName}
+                  </span>
+                </>
+              )}
             </div>
 
             {/* Star Rating Display */}
@@ -153,23 +169,36 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => onEdit(app)}
-            className="min-h-[48px] px-4 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1E1F20] text-sm font-semibold transition-colors"
-          >
-            <Edit3 className="w-4 h-4" />
-            <span>EDIT</span>
-          </button>
+          {canManage ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onEdit(app)}
+                className="min-h-[48px] px-4 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1E1F20] text-sm font-semibold transition-colors"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>EDIT</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setConfirmDelete(true)}
-            className="min-h-[48px] px-4 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-200 dark:hover:border-rose-900 text-sm font-semibold transition-colors"
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>DELETE</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="min-h-[48px] px-4 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-200 dark:hover:border-rose-900 text-sm font-semibold transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>DELETE</span>
+              </button>
+            </>
+          ) : !isSignedIn ? (
+            <button
+              type="button"
+              onClick={onRequestSignIn}
+              className="min-h-[48px] px-4 inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1E1F20] text-sm font-semibold transition-colors"
+            >
+              <Edit3 className="w-4 h-4" />
+              <span>Sign in to Edit</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -181,7 +210,7 @@ export const AppDetailView: React.FC<AppDetailViewProps> = ({
               Remove {app.name} from My Play Store?
             </h2>
             <p className="text-xs sm:text-sm text-rose-700 dark:text-rose-300 mt-0.5">
-              This will delete it from your saved library.
+              This will remove it from the shared store for everyone.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">

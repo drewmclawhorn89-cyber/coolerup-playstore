@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithPopup,
@@ -16,25 +16,39 @@ import { LibraryView } from './components/LibraryView';
 import { SearchResultsView } from './components/SearchResultsView';
 import { TopBar } from './components/TopBar';
 import { TopChartsView } from './components/TopChartsView';
+import { STARTER_APPS } from './data/starterApps';
 import { auth, googleProvider } from './lib/firebase';
 import {
-  createCloudApp,
-  deleteCloudApp,
-  ensureCloudSeeded,
+  createSharedApp,
+  deleteSharedApp,
+  ensureSharedStoreSeeded,
   generateSafeAppId,
-  loadLocalApps,
-  sanitizeAppInput,
-  saveLocalApps,
-  subscribeToCloudApps,
-  toggleCloudFavorite,
-  updateCloudApp,
+  loadLocalFavoriteIds,
+  saveLocalFavoriteIds,
+  setCloudFavorite,
+  subscribeToSharedApps,
+  subscribeToUserFavorites,
+  updateSharedApp,
 } from './lib/storeSync';
-import { AppCategory, NavTab, StoreApp, StoreAppInput } from './types/store';
+import {
+  ADMIN_EMAIL,
+  AppCategory,
+  NavTab,
+  StoreApp,
+  StoreAppInput,
+} from './types/store';
 
 const THEME_STORAGE_KEY = 'my_play_store_theme_v1';
 
 function StoreContent() {
-  const [apps, setApps] = useState<StoreApp[]>(() => loadLocalApps());
+  const [sharedApps, setSharedApps] = useState<Omit<StoreApp, 'isFavorite'>[]>(
+    () => STARTER_APPS.map(({ isFavorite: _, ...rest }) => rest)
+  );
+  const [cloudEmpty, setCloudEmpty] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
+    loadLocalFavoriteIds()
+  );
+
   const [activeTab, setActiveTab] = useState<NavTab>('for-you');
   const [selectedCategory, setSelectedCategory] = useState<AppCategory | null>(
     null
@@ -70,9 +84,29 @@ function StoreContent() {
   // Auto-hide toast feedback
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3000);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  // Real-time subscription to shared /storeApps visible to everyone
+  useEffect(() => {
+    const unsubscribe = subscribeToSharedApps(
+      (cloudItems, isEmpty) => {
+        setCloudEmpty(isEmpty);
+        if (cloudItems.length > 0) {
+          setSharedApps(cloudItems);
+        } else {
+          setSharedApps(
+            STARTER_APPS.map(({ isFavorite: _, ...rest }) => rest)
+          );
+        }
+      },
+      (err) => {
+        console.error(err);
+      }
+    );
+    return unsubscribe;
+  }, []);
 
   // Firebase Auth Readiness Gate
   useEffect(() => {
@@ -83,54 +117,68 @@ function StoreContent() {
     return unsubscribe;
   }, []);
 
-  // Firestore real-time subscription when signed in
+  // Seed shared store once on first signed-in session if empty, and sync user's favorites
   const uid = user?.uid;
+  const displayName = user?.displayName || user?.email?.split('@')[0] || 'Contributor';
   useEffect(() => {
     if (!authReady || !uid) return;
-    let active = true;
-    let unsubscribe = () => {};
 
-    ensureCloudSeeded(uid, loadLocalApps())
-      .then(() => {
-        if (!active) return;
-        unsubscribe = subscribeToCloudApps(
-          uid,
-          (cloudApps) => {
-            if (active) setApps(cloudApps);
-          },
-          (err) => {
-            console.error(err);
-            setToast('Cloud sync paused — using local library.');
-          }
-        );
-      })
-      .catch((err) => {
+    if (cloudEmpty) {
+      ensureSharedStoreSeeded(uid, displayName).catch((err) => {
         console.error(err);
       });
+    }
 
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, [authReady, uid]);
+    const unsubFavs = subscribeToUserFavorites(
+      uid,
+      (cloudFavIds) => {
+        if (cloudFavIds.length > 0) {
+          setFavoriteIds(cloudFavIds);
+          saveLocalFavoriteIds(cloudFavIds);
+        }
+      },
+      (err) => {
+        console.error(err);
+      }
+    );
+
+    return unsubFavs;
+  }, [authReady, uid, displayName, cloudEmpty]);
+
+  // Combine shared catalog with current user's favorite pins
+  const apps: StoreApp[] = useMemo(() => {
+    const favSet = new Set(favoriteIds);
+    return sharedApps.map((item) => ({
+      ...item,
+      isFavorite: favSet.has(item.id),
+    }));
+  }, [sharedApps, favoriteIds]);
 
   const selectedApp =
     selectedAppId ? apps.find((a) => a.id === selectedAppId) || null : null;
 
-  const handleSignIn = async () => {
+  const canManageApp = (app: StoreApp): boolean => {
+    if (!user) return false;
+    if (user.email === ADMIN_EMAIL) return true;
+    return Boolean(app.ownerId && app.ownerId === user.uid);
+  };
+
+  const handleSignIn = async (): Promise<User | null> => {
     try {
-      await signInWithPopup(auth, googleProvider);
-      setToast('Signed in and syncing your Play Store library.');
+      const cred = await signInWithPopup(auth, googleProvider);
+      setToast('Signed in! Apps you add are shared with everyone.');
+      return cred.user;
     } catch (err) {
       console.error(err);
       setToast('Sign-in was canceled or blocked.');
+      return null;
     }
   };
 
   const handleSignOut = async () => {
     try {
       await signOut(auth);
-      setToast('Signed out. Changes still save locally.');
+      setToast('Signed out.');
     } catch (err) {
       console.error(err);
     }
@@ -161,56 +209,60 @@ function StoreContent() {
   };
 
   const handleSaveApp = async (input: StoreAppInput, editingId?: string) => {
-    const sanitized = sanitizeAppInput(input);
-    const now = Date.now();
+    let activeUser = auth.currentUser;
+    if (!activeUser) {
+      activeUser = await handleSignIn();
+      if (!activeUser) {
+        throw new Error('Please sign in with Google to save to the shared store.');
+      }
+    }
+
+    const activeUid = activeUser.uid;
+    const activeName =
+      activeUser.displayName ||
+      activeUser.email?.split('@')[0] ||
+      'Contributor';
+
+    await ensureSharedStoreSeeded(activeUid, activeName);
 
     if (editingId) {
-      const updatedList = apps.map((item) =>
-        item.id === editingId
-          ? { ...item, ...sanitized, updatedAt: now }
-          : item
-      );
-      setApps(updatedList);
-      saveLocalApps(updatedList);
-
-      if (uid) {
-        await updateCloudApp(uid, editingId, sanitized);
+      await updateSharedApp(editingId, input);
+      if (input.isFavorite !== favoriteIds.includes(editingId)) {
+        const nextFavs = input.isFavorite
+          ? Array.from(new Set([...favoriteIds, editingId]))
+          : favoriteIds.filter((id) => id !== editingId);
+        setFavoriteIds(nextFavs);
+        saveLocalFavoriteIds(nextFavs);
+        await setCloudFavorite(activeUid, editingId, input.isFavorite);
       }
-      setToast(`Updated ${sanitized.name}`);
+      setToast(`Updated ${input.name} for everyone`);
       return;
     }
 
     const newId = generateSafeAppId();
-    const newApp: StoreApp = {
-      id: newId,
-      ownerId: uid,
-      ...sanitized,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const updatedList = [newApp, ...apps];
-    setApps(updatedList);
-    saveLocalApps(updatedList);
-
-    if (uid) {
-      await createCloudApp(uid, newId, sanitized);
+    await createSharedApp(activeUid, activeName, newId, input);
+    if (input.isFavorite) {
+      const nextFavs = Array.from(new Set([...favoriteIds, newId]));
+      setFavoriteIds(nextFavs);
+      saveLocalFavoriteIds(nextFavs);
+      await setCloudFavorite(activeUid, newId, true);
     }
-    setToast(`Added ${sanitized.name} to My Play Store`);
+    setToast(`Published ${input.name} — everyone can see it now!`);
   };
 
   const handleToggleFavorite = async (app: StoreApp) => {
     const nextFav = !app.isFavorite;
-    const updatedList = apps.map((item) =>
-      item.id === app.id
-        ? { ...item, isFavorite: nextFav, updatedAt: Date.now() }
-        : item
-    );
-    setApps(updatedList);
-    saveLocalApps(updatedList);
+    const nextFavs = nextFav
+      ? Array.from(new Set([...favoriteIds, app.id]))
+      : favoriteIds.filter((id) => id !== app.id);
+
+    setFavoriteIds(nextFavs);
+    saveLocalFavoriteIds(nextFavs);
 
     if (uid) {
-      await toggleCloudFavorite(uid, app.id, nextFav);
+      await setCloudFavorite(uid, app.id, nextFav);
     }
+
     setToast(
       nextFav
         ? `${app.name} pinned to My Favorites`
@@ -219,15 +271,13 @@ function StoreContent() {
   };
 
   const handleDeleteApp = async (app: StoreApp) => {
-    const updatedList = apps.filter((item) => item.id !== app.id);
-    setApps(updatedList);
-    saveLocalApps(updatedList);
-    setSelectedAppId(null);
-
-    if (uid) {
-      await deleteCloudApp(uid, app.id);
+    if (!auth.currentUser) {
+      setToast('Please sign in to remove this item.');
+      return;
     }
-    setToast(`Removed ${app.name}`);
+    await deleteSharedApp(app.id);
+    setSelectedAppId(null);
+    setToast(`Removed ${app.name} from the shared store`);
   };
 
   const handleJumpToCategory = (category: AppCategory) => {
@@ -296,7 +346,7 @@ function StoreContent() {
             <button
               type="button"
               onClick={user ? handleSignOut : handleSignIn}
-              aria-label={user ? 'Sign out of Cloud Sync' : 'Sign in for Cloud Sync'}
+              aria-label={user ? 'Sign out' : 'Sign in'}
               className="min-h-[40px] min-w-[40px] px-2.5 flex items-center justify-center rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 shrink-0"
             >
               {user ? (
@@ -345,6 +395,9 @@ function StoreContent() {
           <AppDetailView
             app={selectedApp}
             allApps={apps}
+            canManage={canManageApp(selectedApp)}
+            isSignedIn={Boolean(user)}
+            onRequestSignIn={handleSignIn}
             onBack={() => setSelectedAppId(null)}
             onSelectApp={handleSelectApp}
             onEdit={handleOpenEdit}
@@ -403,6 +456,7 @@ function StoreContent() {
       <AddEditAppModal
         isOpen={isAddModalOpen}
         editingApp={editingApp}
+        isSignedIn={Boolean(user)}
         onClose={() => {
           setIsAddModalOpen(false);
           setEditingApp(null);

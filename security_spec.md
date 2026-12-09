@@ -1,22 +1,22 @@
-# Security Specification & Payload-First TDD
+# Security Specification & Payload-First TDD (Shared Storefront)
 
 ## 1. Data Invariants
-1. **Strict Ownership**: Every document under `/users/{userId}/apps/{appId}` belongs strictly to the authenticated, email-verified user whose `request.auth.uid == userId` and `data.ownerId == request.auth.uid`.
-2. **Path Hardening**: Both `{userId}` and `{appId}` must match `^[a-zA-Z0-9_\-]+$` and be at most 128 characters.
-3. **Immutable Ownership & Creation Time**: `ownerId` and `createdAt` can never change after creation.
-4. **Server-Authoritative Timestamps**: `createdAt` on create and `updatedAt` on create/update must equal `request.time`.
-5. **Strict Schema & Bounds**: Exact key allowlisting (`hasAll` + `hasOnly` on create, `affectedKeys().hasOnly()` on update) prevents shadow fields; every string has explicit `.size()` bounds; `url` must start with `http://` or `https://`; `rating` must be a number in `[1, 5]`; `type`, `category`, and `iconMode` are strictly enum-checked.
+1. **Shared Storefront Readability**: All documents in `/storeApps/{appId}` with `isPublic == true` are readable by everyone so all visitors see the exact same apps and websites.
+2. **Verified Contributor Writes**: Creating items in `/storeApps/{appId}` requires `request.auth != null && request.auth.token.email_verified == true` and `incoming().ownerId == request.auth.uid`.
+3. **Creator & Admin Moderation**: Only the original creator (`existing().ownerId == request.auth.uid`) or the verified store admin (`drewmclawhorn89@gmail.com`) can update or delete an entry in `/storeApps/{appId}`.
+4. **Immutable Ownership & Creation Time**: `ownerId`, `ownerName`, `isPublic`, and `createdAt` cannot be tampered with on update.
+5. **Isolated User Favorites**: `/users/{userId}/favorites/{appId}` is strictly owned by `userId` (`request.auth.uid == userId`).
 
-## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
-1. Unauthenticated read/list/write to `/users/u1/apps/a1`.
-2. Cross-user read/list/write: User `u2` reading or writing `/users/u1/apps/a1`.
-3. Identity spoofing on create: `u1` creates `/users/u1/apps/a1` with `ownerId: "u2"`.
-4. Unverified email write: User `u1` with `email_verified: false` creating or updating `/users/u1/apps/a1`.
-5. Ghost/shadow field injection on create: Adding `isAdmin: true` or `extraField: "x"`.
-6. Ghost/shadow field injection on update: Updating `name` alongside `verified: true`.
-7. Owner takeover on update: Modifying `ownerId` from `u1` to `u2`.
-8. Creation timestamp tampering: Setting `createdAt` to a client timestamp or modifying `createdAt` on update.
-9. Oversized string resource poisoning: `name` > 80 chars, `description` > 1000 chars, or `appId` > 128 chars.
-10. Invalid URL protocol injection: `url: "javascript:alert(1)"`.
-11. Out-of-bounds rating or wrong type: `rating: 10` or `rating: "five"`.
-12. Invalid enum category/type: `category: "Malware"` or `type: "Binary"`.
+## 2. Adversarial Payloads (Expected: PERMISSION_DENIED)
+1. Unauthenticated write (`create`/`update`/`delete`) to `/storeApps/a1`.
+2. Unverified email write to `/storeApps/a1`.
+3. Identity spoofing on create: `u1` creates `/storeApps/a1` with `ownerId: "u2"`.
+4. Non-owner, non-admin update/delete of `/storeApps/a1`.
+5. Ghost/shadow field injection on create or update (`isAdmin: true`).
+6. Owner takeover on update (`ownerId` changed from `u1` to `u2`).
+7. Creation timestamp tampering (`createdAt != request.time`).
+8. Invalid URL protocol (`javascript:alert(1)`).
+9. Out-of-bounds rating (`rating: 99`).
+10. Cross-user read/write to `/users/u1/favorites/a1` by `u2`.
+11. Resource poisoning (`appId` > 128 chars or `description` > 1000 chars).
+12. Creating non-public item (`isPublic: false`) to hide from list query constraints.

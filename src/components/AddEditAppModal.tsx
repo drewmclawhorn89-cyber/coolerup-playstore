@@ -18,6 +18,7 @@ import { AppIcon } from './AppIcon';
 interface AddEditAppModalProps {
   isOpen: boolean;
   editingApp: StoreApp | null;
+  isSignedIn: boolean;
   onClose: () => void;
   onSave: (input: StoreAppInput, editingId?: string) => Promise<void> | void;
 }
@@ -39,6 +40,7 @@ const DEFAULT_FORM: StoreAppInput = {
 export const AddEditAppModal: React.FC<AddEditAppModalProps> = ({
   isOpen,
   editingApp,
+  isSignedIn,
   onClose,
   onSave,
 }) => {
@@ -483,21 +485,32 @@ export const AddEditAppModal: React.FC<AddEditAppModalProps> = ({
           </div>
 
           {/* Save Footer */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200/80 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] px-5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#282A2C] transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="min-h-[44px] px-7 rounded-xl bg-[#01875F] hover:bg-[#01704F] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
-            >
-              {submitting ? 'Saving...' : 'Save'}
-            </button>
+          <div className="space-y-3 pt-3 border-t border-slate-200/80 dark:border-slate-800">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {isSignedIn
+                ? 'Saved apps and websites appear immediately for everyone in My Play Store.'
+                : 'Saved apps and websites appear for everyone. Sign in with Google when you click Save.'}
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#282A2C] transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="min-h-[44px] px-7 rounded-xl bg-[#01875F] hover:bg-[#01704F] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors"
+              >
+                {submitting
+                  ? 'Saving...'
+                  : isSignedIn
+                  ? 'Save'
+                  : 'Sign in & Save'}
+              </button>
+            </div>
           </div>
         </form>
       </div>

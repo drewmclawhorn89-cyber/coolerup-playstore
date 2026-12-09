@@ -157,7 +157,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className="hidden sm:inline-flex items-center gap-1.5 min-h-[40px] px-3.5 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#1E1F20] transition-colors whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>Cloud Sync</span>
+                  <span>Sign in</span>
                 </button>
               )
             )}

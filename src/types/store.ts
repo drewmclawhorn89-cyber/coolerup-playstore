@@ -12,9 +12,13 @@ export type IconMode = 'emoji' | 'color' | 'image';
 
 export type NavTab = 'for-you' | 'top-charts' | 'categories' | 'library';
 
+export const ADMIN_EMAIL = 'drewmclawhorn89@gmail.com';
+
 export interface StoreApp {
   id: string;
   ownerId?: string;
+  ownerName?: string;
+  isPublic?: boolean;
   name: string;
   type: AppType;
   url: string;

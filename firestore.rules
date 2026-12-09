@@ -26,18 +26,25 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'drewmclawhorn89@gmail.com';
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isValidStoreApp(data, userId) {
+    function isValidStoreApp(data) {
       return data is map
         && data.ownerId is string
         && data.ownerId.size() >= 1
         && data.ownerId.size() <= 128
         && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.ownerId == request.auth.uid
-        && data.ownerId == userId
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 80
+        && data.isPublic is bool
+        && data.isPublic == true
         && data.name is string
         && data.name.size() >= 1
         && data.name.size() <= 80
@@ -61,57 +68,71 @@ service cloud.firestore {
         && data.iconColor.matches('^#[0-9a-fA-F]{3,8}$')
         && data.iconImage is string
         && data.iconImage.size() <= 60000
-        && data.isFavorite is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    match /users/{userId}/apps/{appId} {
-      allow get: if isOwner(userId) && isValidId(userId) && isValidId(appId);
-      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+    // Shared storefront catalog visible to everyone
+    match /storeApps/{appId} {
+      allow get: if isValidId(appId) && resource.data.isPublic == true;
+      allow list: if resource.data.isPublic == true;
 
       allow create: if isVerifiedUser()
-        && isValidId(userId)
         && isValidId(appId)
-        && isOwner(userId)
         && incoming().keys().hasAll([
-          'ownerId', 'name', 'type', 'url', 'category', 'description',
-          'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
-          'isFavorite', 'createdAt', 'updatedAt'
+          'ownerId', 'ownerName', 'isPublic', 'name', 'type', 'url',
+          'category', 'description', 'rating', 'iconMode', 'iconEmoji',
+          'iconColor', 'iconImage', 'createdAt', 'updatedAt'
         ])
         && incoming().keys().hasOnly([
-          'ownerId', 'name', 'type', 'url', 'category', 'description',
-          'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
-          'isFavorite', 'createdAt', 'updatedAt'
+          'ownerId', 'ownerName', 'isPublic', 'name', 'type', 'url',
+          'category', 'description', 'rating', 'iconMode', 'iconEmoji',
+          'iconColor', 'iconImage', 'createdAt', 'updatedAt'
         ])
-        && isValidStoreApp(incoming(), userId)
+        && isValidStoreApp(incoming())
+        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
       allow update: if isVerifiedUser()
-        && isValidId(userId)
         && isValidId(appId)
-        && isOwner(userId)
-        && isValidStoreApp(incoming(), userId)
+        && isValidStoreApp(incoming())
+        && (isAdmin() || existing().ownerId == request.auth.uid)
         && incoming().ownerId == existing().ownerId
+        && incoming().ownerName == existing().ownerName
+        && incoming().isPublic == existing().isPublic
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (
-          // Action: Toggle Favorite
-          (incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt']))
-          ||
-          // Action: Edit App Details
-          (incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'type', 'url', 'category', 'description',
-            'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
-            'isFavorite', 'updatedAt'
-          ]))
-        );
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'type', 'url', 'category', 'description',
+          'rating', 'iconMode', 'iconEmoji', 'iconColor', 'iconImage',
+          'updatedAt'
+        ]);
 
       allow delete: if isVerifiedUser()
+        && isValidId(appId)
+        && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    // Per-user personal favorite pins
+    match /users/{userId}/favorites/{appId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(appId);
+      allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
         && isValidId(userId)
         && isValidId(appId)
-        && isOwner(userId);
+        && incoming().keys().hasAll(['ownerId', 'appId', 'createdAt'])
+        && incoming().keys().hasOnly(['ownerId', 'appId', 'createdAt'])
+        && incoming().ownerId == request.auth.uid
+        && incoming().appId == appId
+        && incoming().createdAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidId(appId);
     }
   }
 }
